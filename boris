@@ -1,0 +1,169 @@
+import streamlit as st
+import pandas as pd
+from datetime import date
+
+attributes = ["Прізвище", "Країна", "Рік народження", "Рік вручення", "Галузь"]
+attributes_en = ["last_name", "country", "birth_year", "award_year", "field"]
+
+attr_map = dict(zip(attributes, attributes_en))
+attr_map_reverse = dict(zip(attributes_en, attributes))
+
+initial_data = [
+    {"last_name": "Марія Кюрі", "country": "Польща", "birth_year": 1867, "award_year": 1903, "field": "Фізика"},
+    {"last_name": "Альберт Ейнштейн", "country": "Німеччина", "birth_year": 1879, "award_year": 1921, "field": "Фізика"},
+    {"last_name": "Ольга Токарчук", "country": "Польща", "birth_year": 1962, "award_year": 2018, "field": "Література"},
+    {"last_name": "Іван Франко", "country": "Україна (Австро-Угорщина)", "birth_year": 1856, "award_year": 1915, "field": "Література (ном.)"},
+    {"last_name": "Нельсон Мандела", "country": "ПАР", "birth_year": 1918, "award_year": 1993, "field": "Мир"}
+]
+
+def initialize_db():
+    if 'db' not in st.session_state:
+        df = pd.DataFrame(initial_data)
+        df.columns = attributes
+        st.session_state.db = df
+
+def reset_db_index():
+    st.session_state.db = st.session_state.db.reset_index(drop=True)
+    st.session_state.db.index = st.session_state.db.index + 1
+
+@st.dialog("Успіх")
+def show_success_dialog(message):
+    st.write(message)
+    if st.button("OK"):
+        st.rerun()
+
+@st.dialog("Помилка")
+def show_error_dialog(message):
+    st.write(message)
+    if st.button("OK"):
+        st.rerun()
+
+initialize_db()
+reset_db_index()
+
+st.set_page_config(page_title="ЛР10, Варіант 16", layout="wide")
+
+today_date = date.today().strftime("%d.%m.%Y")
+st.title(f"Студент: Ленартович Борис, група КБ-306")
+st.title(f"Лабораторна робота №10. Варіант 16. ({today_date})")
+
+st.header("Загальна статистика")
+db_df = st.session_state.db
+
+col1, col2, col3, col4, col5 = st.columns(5)
+col1.metric("Всього записів", len(db_df))
+col2.metric("Унікальних країн", db_df["Країна"].nunique())
+col3.metric("Унікальних галузей", db_df["Галузь"].nunique())
+col4.metric("Роки народження", f"{db_df['Рік народження'].min()} - {db_df['Рік народження'].max()}")
+col5.metric("Роки вручення", f"{db_df['Рік вручення'].min()} - {db_df['Рік вручення'].max()}")
+
+st.header("База даних 'Нобелівські лауреати'")
+st.dataframe(db_df, use_container_width=True)
+
+if 'search_results' in st.session_state:
+    st.header("Результати пошуку")
+    st.dataframe(st.session_state.search_results, use_container_width=True)
+    if st.button("Скинути пошук"):
+        del st.session_state.search_results
+        st.rerun()
+
+st.sidebar.title("Меню операцій")
+
+operation = st.sidebar.radio("Виберіть операцію", [
+    "Додати елемент",
+    "Відсортувати БД",
+    "Видалити за індексом",
+    "Видалити за атрибутом",
+    "Пошук за атрибутом"
+], index=None)
+
+if operation == "Додати елемент":
+    st.sidebar.header("Додати нового лауреата")
+    with st.sidebar.form("add_form", clear_on_submit=True):
+        inputs = {}
+        for attr in attributes:
+            if "рік" in attr.lower():
+                inputs[attr] = st.number_input(attr, step=1, format="%d")
+            else:
+                inputs[attr] = st.text_input(attr)
+        
+        submitted = st.form_submit_button("Додати")
+        
+        if submitted:
+            if not all(inputs.values()):
+                show_error_dialog("Помилка: Всі поля повинні бути заповнені.")
+            else:
+                new_data = pd.DataFrame([inputs])
+                st.session_state.db = pd.concat([st.session_state.db, new_data], ignore_index=True)
+                reset_db_index()
+                show_success_dialog("Лауреата успішно додано!")
+
+elif operation == "Відсортувати БД":
+    st.sidebar.header("Сортування бази даних")
+    sort_attr = st.sidebar.selectbox("Оберіть атрибут для сортування", attributes, index=None)
+    sort_order = st.sidebar.radio("Порядок сортування", ["За зростанням", "За спаданням"])
+    
+    if st.sidebar.button("Сортувати"):
+        if sort_attr:
+            ascending = (sort_order == "За зростанням")
+            st.session_state.db = st.session_state.db.sort_values(by=sort_attr, ascending=ascending)
+            reset_db_index()
+            st.rerun()
+        else:
+            show_error_dialog("Будь ласка, оберіть атрибут для сортування.")
+
+elif operation == "Видалити за індексом":
+    st.sidebar.header("Видалення за індексом")
+    max_idx = len(st.session_state.db)
+    if max_idx > 0:
+        idx_to_delete = st.sidebar.number_input(f"Введіть індекс (№) для видалення (1-{max_idx})", 
+                                                min_value=1, max_value=max_idx, step=1)
+        if st.sidebar.button("Видалити"):
+            internal_index = st.session_state.db.index[idx_to_delete - 1]
+            st.session_state.db = st.session_state.db.drop(internal_index)
+            reset_db_index()
+            show_success_dialog(f"Запис з індексом {idx_to_delete} видалено.")
+    else:
+        st.sidebar.warning("База даних порожня.")
+
+elif operation == "Видалити за атрибутом":
+    st.sidebar.header("Видалення за атрибутом")
+    attr_to_delete = st.sidebar.selectbox("Оберіть атрибут", attributes, index=None)
+    
+    if attr_to_delete:
+        try:
+            options = st.session_state.db[attr_to_delete].unique()
+            value_to_delete = st.sidebar.selectbox(f"Оберіть значення для '{attr_to_delete}'", options)
+            
+            if st.sidebar.button("Видалити всі збіги"):
+                initial_count = len(st.session_state.db)
+                st.session_state.db = st.session_state.db[st.session_state.db[attr_to_delete] != value_to_delete]
+                removed_count = initial_count - len(st.session_state.db)
+                reset_db_index()
+                show_success_dialog(f"Видалено {removed_count} запис(ів).")
+        except Exception as e:
+            st.sidebar.error(f"Помилка завантаження опцій: {e}")
+
+elif operation == "Пошук за атрибутом":
+    st.sidebar.header("Пошук за атрибутом")
+    attr_to_find = st.sidebar.selectbox("Оберіть атрибут для пошуку", attributes, index=None)
+    
+    if attr_to_find:
+        value_to_find = st.sidebar.text_input(f"Введіть значення для '{attr_to_find}'")
+        
+        if st.sidebar.button("Знайти"):
+            if value_to_find:
+                try:
+                    if "рік" in attr_to_find.lower():
+                        value_to_find = int(value_to_find)
+                    
+                    results_df = st.session_state.db[st.session_state.db[attr_to_find] == value_to_find]
+                    results_df.index = results_df.index + 1
+                    st.session_state.search_results = results_df
+                    st.rerun()
+                except ValueError:
+                    show_error_dialog("Помилка: Для полів 'рік' потрібно вводити число.")
+                except Exception as e:
+                    show_error_dialog(f"Сталася помилка: {e}")
+            else:
+                show_error_dialog("Будь ласка, введіть значення для пошуку.")    
